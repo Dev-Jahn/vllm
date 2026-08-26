@@ -564,19 +564,20 @@ class Qwen4ExpModel(nn.Module):
         )
         # Non-persistent PLE state rebuilt in __init__; skip any ckpt
         # column for them.
-        skip_substrs = [
-            "hashstats_",
-            "token_lookup",
-            "hyper_connection_mixer.block_inject_weight",
-        ]
         loader = AutoWeightsLoader(
             self,
-            skip_substrs=skip_substrs,
             ignore_unexpected_suffixes=_QWEN4_EXP_IGNORED_MISSING_SUFFIXES.copy(),
         )
         loaded = loader.load_weights(
             weights,
-            mapper=self.hf_to_vllm_mapper,
+            mapper=self.hf_to_vllm_mapper
+            | WeightsMapper(
+                orig_to_new_substr={
+                    "hashstats_": None,
+                    "token_lookup": None,
+                    "hyper_connection_mixer.block_inject_weight": None,
+                }
+            ),
         )
         return loaded
 
@@ -801,10 +802,12 @@ class Qwen4ExpForCausalLM(
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
         loader = AutoWeightsLoader(
             self,
-            skip_substrs=["mtp."],
             ignore_unexpected_suffixes=_QWEN4_EXP_IGNORED_MISSING_SUFFIXES.copy(),
         )
-        return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+        mapper = self.hf_to_vllm_mapper | WeightsMapper(
+            orig_to_new_substr={"mtp.": None}
+        )
+        return loader.load_weights(weights, mapper=mapper)
 
 
 class Qwen4ExpProcessingInfo(Qwen3VLProcessingInfo):
@@ -992,11 +995,15 @@ class Qwen4ExpForConditionalGeneration(
     def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
         loader = AutoWeightsLoader(
             self,
-            skip_prefixes=["visual."] if self.language_model_only else None,
-            skip_substrs=["mtp."],
             ignore_unexpected_suffixes=_QWEN4_EXP_IGNORED_MISSING_SUFFIXES.copy(),
         )
-        return loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+        mapper = self.hf_to_vllm_mapper | WeightsMapper(
+            orig_to_new_substr={"mtp.": None},
+            orig_to_new_prefix={"visual.": None}
+            if self.language_model_only
+            else {},
+        )
+        return loader.load_weights(weights, mapper=mapper)
 
     @classmethod
     def get_mamba_state_dtype_from_config(
