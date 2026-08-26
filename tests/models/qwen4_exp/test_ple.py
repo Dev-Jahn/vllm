@@ -474,3 +474,23 @@ def test_ple_state_shape_reserves_speculative_tokens() -> None:
     module.num_spec_tokens = 3
 
     assert module.get_state_shape()[0] in ((32, 12), (12, 32))
+
+
+def test_ple_short_conv_uses_fallback_during_profile_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = Qwen4ExpPLELayer.__new__(Qwen4ExpPLELayer)
+    nn.Module.__init__(module)
+    module.prefix = "model.layers.1.ple"
+    inputs = torch.arange(6, dtype=torch.float32).reshape(3, 2)
+    expected = inputs + 1
+    monkeypatch.setattr(
+        ple_layer_module,
+        "get_forward_context",
+        lambda: SimpleNamespace(attn_metadata={"model.layers.0.attn": object()}),
+    )
+    monkeypatch.setattr(module, "_short_conv_fallback", lambda _: expected)
+
+    output = module._short_conv(inputs)
+
+    torch.testing.assert_close(output, expected)
