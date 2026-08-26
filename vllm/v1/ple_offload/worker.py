@@ -466,6 +466,24 @@ class PleOffloadRunner:
         for layer in offload_layers.values():
             process_weights_after_loading(layer, model_config, torch.device("cpu"))
 
+        pinned_bytes = 0
+        for layer_name, layer in offload_layers.items():
+            for param_name, param in layer.named_parameters():
+                if param.device.type != "cpu":
+                    raise RuntimeError(
+                        "PLE offload parameter must remain on CPU: "
+                        f"{layer_name}.{param_name} is on {param.device}"
+                    )
+                if not param.is_pinned():
+                    param.data = param.detach().pin_memory()
+                if not param.is_pinned():
+                    raise RuntimeError(
+                        "Failed to pin PLE offload parameter: "
+                        f"{layer_name}.{param_name}"
+                    )
+                pinned_bytes += param.numel() * param.element_size()
+        logger.info("Pinned %.2f GiB of PLE weights.", pinned_bytes / 2**30)
+
         self._layers.update(offload_layers)
         del model
         logger.info("PLE weight loading complete.")
