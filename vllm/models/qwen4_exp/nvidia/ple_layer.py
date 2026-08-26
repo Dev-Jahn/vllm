@@ -190,6 +190,12 @@ def _get_ple_embedding_quant_method(
 ) -> QuantizeMethodBase | None:
     """Select global-scale FP8 only for quantized PLE checkpoint shards."""
 
+    if (
+        quant_config is not None
+        and quant_config.get_name() == "modelopt_fp4"
+        and getattr(quant_config, "is_checkpoint_nvfp4_serialized", False)
+    ):
+        return Qwen4ExpPLEFp8EmbeddingMethod()
     if not isinstance(quant_config, Fp8Config):
         return None
     if not quant_config.is_checkpoint_fp8_serialized:
