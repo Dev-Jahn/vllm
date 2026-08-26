@@ -359,6 +359,24 @@ def _qsa_key_cache(block_size: int, compress_ratio: int) -> qsa_cache.QSAKeyStat
     )
 
 
+def test_qsa_compressed_cache_uses_current_mla_compression_contract() -> None:
+    cache = qsa_cache.QSACompressedKeyCache(
+        head_size=64,
+        dtype=torch.bfloat16,
+        cache_config=SimpleNamespace(block_size=64),
+        prefix="compressed.current_contract",
+        vllm_config=SimpleNamespace(
+            compilation_config=SimpleNamespace(static_forward_context={})
+        ),
+        compress_ratio=4,
+    )
+
+    spec = cache.get_kv_cache_spec(SimpleNamespace())
+
+    assert spec.tokens_per_state == 4
+    assert spec.num_states == 16
+
+
 @pytest.mark.parametrize(
     ("compress_ratio", "num_spec", "expected"),
     [(4, 0, 4), (4, 1, 8), (4, 3, 8), (4, 4, 8), (4, 5, 12), (2, 3, 6)],
