@@ -377,6 +377,54 @@ def test_qsa_compressed_cache_uses_current_mla_compression_contract() -> None:
     assert spec.num_states == 16
 
 
+def test_qsa_side_caches_bind_current_logical_cache_views() -> None:
+    config = SimpleNamespace(
+        compilation_config=SimpleNamespace(static_forward_context={})
+    )
+    raw = qsa_cache.QSAKeyStateCache(
+        head_size=64,
+        dtype=torch.bfloat16,
+        cache_rope_positions=True,
+        cache_config=SimpleNamespace(block_size=64),
+        prefix="raw.current_layout",
+        vllm_config=config,
+        compress_ratio=4,
+    )
+    raw_view = torch.empty_strided(
+        (3, 1, 8, 76),
+        (2 * 8 * 76, 8 * 76, 76, 1),
+        dtype=torch.bfloat16,
+    )
+
+    raw.bind_kv_cache(raw_view)
+
+    assert raw.kv_cache.shape == (3, 8, 1, 76)
+    assert raw.key_cache.shape == (3, 8, 1, 64)
+    assert raw.rope_position_cache.shape == (3, 8, 1, 3)
+    assert raw.kv_cache.data_ptr() == raw_view.data_ptr()
+    raw.key_cache[2, 5, 0].fill_(7)
+    torch.testing.assert_close(raw_view[2, 0, 5, :64], raw.key_cache[2, 5, 0])
+
+    compressed = qsa_cache.QSACompressedKeyCache(
+        head_size=64,
+        dtype=torch.bfloat16,
+        cache_config=SimpleNamespace(block_size=64),
+        prefix="compressed.current_layout",
+        vllm_config=config,
+        compress_ratio=4,
+    )
+    compressed_view = torch.empty_strided(
+        (3, 1, 16, 64),
+        (2 * 16 * 64, 16 * 64, 64, 1),
+        dtype=torch.bfloat16,
+    )
+
+    compressed.bind_kv_cache(compressed_view)
+
+    assert compressed.kv_cache.shape == (3, 16, 1, 64)
+    assert compressed.kv_cache.data_ptr() == compressed_view.data_ptr()
+
+
 @pytest.mark.parametrize(
     ("compress_ratio", "num_spec", "expected"),
     [(4, 0, 4), (4, 1, 8), (4, 3, 8), (4, 4, 8), (4, 5, 12), (2, 3, 6)],

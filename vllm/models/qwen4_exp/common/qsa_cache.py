@@ -733,6 +733,13 @@ class _QSAStateCache(nn.Module, AttentionLayerBase):
 
     def forward(self) -> None: ...
 
+    def bind_kv_cache(self, kv_cache: torch.Tensor) -> None:
+        if kv_cache.ndim != 4 or kv_cache.shape[1] != 1:
+            raise ValueError("QSA cache must be [blocks, 1, block_size, width]")
+        if kv_cache.dtype != self.dtype or kv_cache.shape[3] != self.head_size:
+            raise ValueError("QSA cache does not match its cache spec")
+        self.kv_cache = kv_cache.transpose(1, 2)
+
     def get_attn_backend(self) -> type[AttentionBackend]:
         return QSAStateBackend
 
@@ -758,14 +765,10 @@ class QSAKeyStateCache(_QSAStateCache):
         super().__init__(head_size=storage_head_size, **kwargs)
 
     def bind_kv_cache(self, kv_cache: torch.Tensor) -> None:
-        if kv_cache.ndim != 4 or kv_cache.shape[2] != 1:
-            raise ValueError("QSA raw cache must be [blocks, block_size, 1, width]")
-        if kv_cache.dtype != torch.bfloat16 or kv_cache.shape[3] != self.head_size:
-            raise ValueError("QSA raw cache does not match its packed BF16 cache spec")
         super().bind_kv_cache(kv_cache)
-        self.key_cache = kv_cache[..., : self.key_head_size]
+        self.key_cache = self.kv_cache[..., : self.key_head_size]
         if self.cache_rope_positions:
-            position_tail = kv_cache[..., self.rope_position_offset :]
+            position_tail = self.kv_cache[..., self.rope_position_offset :]
             self.rope_position_cache = position_tail.view(torch.int64)
         else:
             self.rope_position_cache = None
